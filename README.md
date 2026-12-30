@@ -1,132 +1,84 @@
-# :rocket: Prometheus Grafana Monitoring Stack
+# Prometheus & Grafana Monitoring Stack
 
 <p align="center">
-  <img src="docs/images/architecture-white.jpg" alt="Prometheus & Grafana Observability Architecture" width="100%" style="border-radius: 8px; border: 1px solid #e2e8f0;" />
+  <img src="docs/images/architecture-white.jpg" alt="Prometheus and Grafana Monitoring Architecture" width="100%" />
 </p>
 
-<div align="center">
+A Docker Compose observability stack combining Prometheus, Grafana (with auto-provisioned datasource and host overview dashboard), Alertmanager, `node-exporter`, and `cAdvisor`, plus a Kubernetes `kube-prometheus-stack` Helm values file (`k8s/kube-prometheus-values.yaml`).
 
-[![Status](https://img.shields.io/badge/status-production--ready-brightgreen?style=for-the-badge&logo=git)]()
-[![Domain](https://img.shields.io/badge/domain-SRE--and--Observability-blueviolet?style=for-the-badge)]()
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=for-the-badge&logo=github)](https://github.com/tayyabmasood911/prometheus-grafana-monitoring-stack/pulls)
-[![Security Hardened](https://img.shields.io/badge/security-hardened-red?style=for-the-badge&logo=shield)]()
+## Status & Verification Scope
 
-</div>
+- **Included & validated offline:** `docker compose config --quiet`, YAML/JSON parsing, and `tests/test_validation.py` confirm every Prometheus scrape target matches a defined Compose service, Alertmanager and alert rules are wired, and Grafana provisioning references match the dashboard JSON. GitHub Actions CI additionally runs `promtool check config` and `promtool check rules` via `prom/prometheus:v2.55.1`.
+- **Not live-deployed:** This stack was **not** started against live containers or a Kubernetes cluster during validation in this workspace. Replace placeholder credentials and Slack webhook URLs before running in shared or production environments.
 
----
-
-## :memo: Executive Summary
-
-**Prometheus Grafana Monitoring Stack** is an enterprise-grade production engineering implementation designed for mission-critical deployments. Built to meet stringent requirements for **99.99% availability**, zero-trust security boundaries, automated resilience, and seamless CI/CD delivery.
-
-Key operational outcomes:
-- **Resilience:** Multi-zone high availability with automated fault detection and recovery.
-- **Scalability:** Elastic horizontal scaling responsive to real-time workload demand.
-- **Security:** Strict adherence to least-privilege RBAC, encrypted communications, and zero committed secrets.
-- **Maintainability:** Modular, declarative configuration aligned with cloud-native industry standards.
-
----
-
-## :building_construction: System Architecture
-
-```text
-+-------------------------------------------------------------------------------+
-|                       Prometheus Grafana Monitoring Stack Architecture Blueprint                    |
-|                                                                               |
-|   [Client Ingress] ===> [API Gateway / Traffic Router (TLS 1.3 / mTLS)]       |
-|                                     |                                         |
-|                                     v                                         |
-|                         [Core Workload Cluster]                               |
-|                         (Multi-Replica / Multi-AZ)                            |
-|                                     |                                         |
-|                 +-------------------+-------------------+                     |
-|                 |                                       |                     |
-|                 v                                       v                     |
-|     [Persistence & Storage Layer]           [Observability & Telemetry Engine]|
-|      (Encrypted at Rest / KMS)              (Prometheus / OTLP / OpenSearch)  |
-+-------------------------------------------------------------------------------+
-```
-
----
-
-## :sparkles: Key Enterprise Capabilities
-
-- :zap: **High Availability & Fault Tolerance:** Eliminates single points of failure via multi-node redundancy and health check probes.
-- :shield: **Zero-Trust Security Posture:** Enforces non-root runtime environments, ephemeral credentials, and automated vulnerability scanning.
-- :chart_with_upwards_trend: **Elastic Autoscaling:** Dynamic resource provisioning based on custom throughput, memory pressure, and queue depth.
-- :mag: **Full-Stack Observability:** Standardized structured telemetry, metrics instrumentation, and distributed request tracing.
-- :package: **GitOps & CI/CD Automation:** Infrastructure and configuration managed declaratively with automated testing and continuous deployment.
-
----
-
-## :file_folder: Repository Directory Structure
+## Repository Structure
 
 ```text
 .
-|-- config/              # Declarative configuration and environment definitions
-|-- src/                 # Production source code and manifests
-|-- scripts/             # Operational automation, setup, and maintenance scripts
-|-- tests/               # Comprehensive validation and unit test suites
-|-- LICENSE              # MIT Open Source License
-`-- README.md            # Enterprise architectural documentation
+|-- docker-compose.yml                          # prometheus, alertmanager, grafana, node-exporter, cadvisor
+|-- prometheus.yml                              # Scrape jobs matching Compose services + alertmanager target
+|-- alert.rules.yml                             # InstanceDown, HighCPUUsage, HighMemoryUsage, DiskSpaceLow, ContainerRestarting
+|-- alertmanager.yml                            # Routing tree + placeholder Slack webhook config
+|-- grafana/
+|   |-- provisioning/
+|   |   |-- datasources/prometheus.yml          # Auto-provisioned Prometheus datasource (uid: prometheus)
+|   |   `-- dashboards/dashboards.yml           # File dashboard provider
+|   `-- dashboards/host-overview.json           # Targets up, CPU, memory, disk, network panels
+|-- k8s/kube-prometheus-values.yaml             # Helm values for prometheus-community/kube-prometheus-stack
+|-- config/production.env.example
+|-- docs/images/
+|-- tests/test_validation.py
+|-- .github/workflows/ci.yml
+`-- Makefile
 ```
 
----
-
-## :zap: Quick Start & Deployment
+## Quick Start (Docker Compose)
 
 ### Prerequisites
-- Git `>= 2.40`
-- Docker Engine `>= 24.0` / Cloud CLI (AWS / GCP / Azure / Kubernetes)
 
-### Deployment Steps
+- Docker Engine with Docker Compose v2+
+- Python 3.10+ with `pyyaml` and `pytest` (for local tests)
+
+### Configuration Notes
+
+- **Grafana credentials:** `docker-compose.yml` uses `${GRAFANA_ADMIN_USER:-admin}` and `${GRAFANA_ADMIN_PASSWORD:-admin}` as **local demo defaults**. Override them via `.env` or environment variables before exposing Grafana.
+- **Alertmanager Slack webhook:** `alertmanager.yml` contains a placeholder URL (`https://hooks.slack.com/services/REPLACE_WITH/SLACK_WEBHOOK_URL`) and no real secret. Substitute `${SLACK_WEBHOOK_URL}` (e.g., via `envsubst`) or switch to `api_url_file: /run/secrets/slack_webhook_url` before enabling Slack notifications.
+- **Note on `cAdvisor` / `node-exporter`:** Host filesystem mounts (`/proc`, `/sys`, `/var/lib/docker`) are designed for Linux Docker hosts. On Docker Desktop (Windows/macOS), container/host metrics reflect the Linux VM.
+
+### Run & Validate
+
 ```bash
-# 1. Clone the repository
-git clone https://github.com/tayyabmasood911/prometheus-grafana-monitoring-stack.git
-cd prometheus-grafana-monitoring-stack
+# Validate Compose config, YAML/JSON, and Prometheus config/rules
+make validate
 
-# 2. Inspect and configure environment parameters
-cp config/example.env config/.env
+# Run pytest validation checks
+make test
 
-# 3. Validate configurations and syntax
-# Run linters, dry-run validations, or unit test suites
+# Start the stack
+make up
 
-# 4. Deploy workloads / infrastructure
-# Execute deployment manifests or container runtime
+# Follow logs / stop
+make logs
+make down
 ```
 
----
+Default local endpoints when running:
+- Prometheus: `http://localhost:9090`
+- Alertmanager: `http://localhost:9093`
+- Grafana: `http://localhost:3000`
 
-## :gear: Configuration Reference
+## Kubernetes Deployment Option
 
-| Parameter | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `ENVIRONMENT` | string | `production` | Deployment environment target (`staging`, `production`) |
-| `LOG_LEVEL` | string | `info` | Structured logging verbosity (`debug`, `info`, `warn`, `error`) |
-| `METRICS_ENABLED` | boolean | `true` | Enables real-time Prometheus / OpenTelemetry telemetry export |
-| `TLS_MIN_VERSION` | string | `TLSv1.3` | Minimum allowable TLS protocol version for network traffic |
+A values file for `prometheus-community/kube-prometheus-stack` is included at `k8s/kube-prometheus-values.yaml`:
 
----
+```bash
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  --namespace monitoring --create-namespace \
+  -f k8s/kube-prometheus-values.yaml
+```
 
-## :lock: Security, Compliance & Governance
+## License
 
-1. **Least-Privilege Execution:** Services run under restricted service accounts with zero root permissions.
-2. **Encrypted Data In-Flight & At-Rest:** AES-256 / KMS envelope encryption for persistent state and TLS 1.3 for network transport.
-3. **Automated Supply Chain Security:** All dependencies and container images verified against CVE databases using Trivy and Semgrep.
-4. **Zero-Secret Guarantee:** No hardcoded tokens, passwords, or private keys exist in this codebase.
-
----
-
-## :bust_in_silhouette: Author & Maintainer
-
-**Tayyab Masood**  
-Cloud Solutions Architect & Senior DevOps Engineer  
-- :globe_with_meridians: **GitHub:** [@tayyabmasood911](https://github.com/tayyabmasood911)  
-- :scroll: **Certification:** AWS Certified Solutions Architect - Associate  
-
----
-
-## :page_facing_up: License
-
-This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the [MIT License](LICENSE).

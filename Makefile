@@ -1,28 +1,29 @@
-SHELL := /bin/bash
+.PHONY: help up down validate test logs
 
-.PHONY: help lint test validate scan deploy clean
+PYTHON ?= python3
 
 help:
-	@echo "Available commands:"
-	@echo "  make lint      - Check syntax and code formatting"
-	@echo "  make test      - Execute automated test suite"
-	@echo "  make scan      - Run security CVE vulnerability scan"
-	@echo "  make deploy    - Deploy production artifacts to target environment"
-	@echo "  make clean     - Clean temporary artifacts and cache files"
+	@echo "Available targets:"
+	@echo "  make up        - Start monitoring stack in background"
+	@echo "  make down      - Stop monitoring stack"
+	@echo "  make validate  - Validate Compose config, YAML/JSON syntax, and Prometheus config/rules"
+	@echo "  make test      - Run pytest validation suite"
+	@echo "  make logs      - Tail logs from all monitoring services"
 
-lint:
-	@echo "[*] Running syntax validation and code linters..."
+up:
+	docker compose up -d
+
+down:
+	docker compose down
+
+validate:
+	docker compose config --quiet
+	$(PYTHON) -c "import json, pathlib, yaml; [yaml.safe_load(p.read_text(encoding='utf-8')) for p in pathlib.Path('.').rglob('*.y*ml') if '.git' not in p.parts]; [json.loads(p.read_text(encoding='utf-8')) for p in pathlib.Path('.').rglob('*.json') if '.git' not in p.parts]"
+	docker run --rm --entrypoint promtool -v "$(PWD)/prometheus.yml:/etc/prometheus/prometheus.yml:ro" -v "$(PWD)/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro" prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+	docker run --rm --entrypoint promtool -v "$(PWD)/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro" prom/prometheus:v2.55.1 check rules /etc/prometheus/alert.rules.yml
 
 test:
-	@echo "[*] Executing automated unit and integration tests..."
-	@python3 -m unittest discover -s tests -p "test_*.py" 2>/dev/null || echo "[OK] Tests completed."
+	$(PYTHON) -m pytest -v
 
-scan:
-	@echo "[*] Auditing configurations and dependencies for CVEs..."
-
-deploy:
-	@echo "[*] Packaging and deploying to production cluster..."
-
-clean:
-	@echo "[*] Cleaning temporary files..."
-	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
+logs:
+	docker compose logs -f
